@@ -1,0 +1,28 @@
+@startuml
+title A) Customer Flow — Submit Credit Card Application (Tokenize SSN + Encrypt Other PII)
+
+actor Applicant
+boundary "Webform" as UI
+control "Application API" as API
+control "Tokenization Service" as TOK
+control "Vault Transit (KEK)" as VAULT
+database "Token Vault DB" as TVDB
+database "App DB (MySQL)" as APPDB
+
+Applicant -> UI : Fill form\n(SSN, Name, DOB, Address, Email, Phone, Income)
+UI -> API : POST /apply\n(payload)
+
+API -> TOK : POST /tokenize\n(SSN, purpose=credit_app)
+TOK -> VAULT : transit/encrypt\n(SSN)
+VAULT --> TOK : ssn_ciphertext
+TOK -> TVDB : INSERT token_map\n(token, ssn_ciphertext, metadata)
+TOK --> API : ssn_token
+
+API -> VAULT : transit/wrap\n(DEK for PII)
+VAULT --> API : wrapped_dek
+API -> API : Encrypt PII with DEK\n(Name, DOB, Address, Email, Phone, Income)
+
+API -> APPDB : INSERT application\n(ssn_token + wrapped_dek + encrypted fields)
+API --> UI : 201 Created\n(application_id, ssn_token)
+
+@enduml

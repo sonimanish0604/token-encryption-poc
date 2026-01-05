@@ -1,0 +1,55 @@
+@startuml
+title Credit Card Application – Tokenization + Encryption PoC Architecture
+
+package "Client Layer" {
+  [Credit Card Application Webform]
+}
+
+package "Application Layer" {
+  [Application API Service]
+  [ETL Job]
+}
+
+package "Enterprise Security Services" {
+  [Tokenization Service]
+}
+
+package "Security / KMS" {
+  [Vault Transit (KEK)]
+}
+
+package "Data Layer" {
+  database "MySQL" as DB
+  database "Token Vault DB" as TVDB
+}
+
+' --- Client submits application ---
+[Credit Card Application Webform] --> [Application API Service] : HTTPS / POST /apply\n(SSN + PII)
+
+' --- SSN Tokenization Flow ---
+[Application API Service] --> [Tokenization Service] : Tokenize SSN\n(purpose=credit_app)
+[Tokenization Service] --> [Vault Transit (KEK)] : Encrypt SSN
+[Tokenization Service] --> TVDB : Store token ↔ encrypted SSN
+[Tokenization Service] --> [Application API Service] : Return ssn_token
+
+' --- Encrypt remaining PII ---
+[Application API Service] --> [Vault Transit (KEK)] : Wrap/unwrap DEK\nfor other PII
+[Application API Service] --> DB : INSERT ssn_token + encrypted PII\ninto applications table
+
+' --- ETL Flow ---
+[ETL Job] --> DB : SELECT ssn_token + encrypted PII
+[ETL Job] --> [Vault Transit (KEK)] : Unwrap DEK (authorized)
+[ETL Job] --> DB : (optional) write ETL status/logs
+
+note right of DB
+SSN plaintext is never stored.
+Only ssn_token + encrypted fields.
+end note
+
+note right of TVDB
+Enterprise token vault:
+Highly restricted access
+Detokenization is audited
+end note
+
+@enduml

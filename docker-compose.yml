@@ -1,0 +1,103 @@
+services:
+  vault-transit:
+    build: ./services/vault-transit
+    environment:
+      TRANSIT_KEY: "+ZDNHiTjkvS9nmvDDvS7g/7RxkaSTEk2SyHUTiqGzn8="
+    ports:
+      - "8200:8200"
+
+  token-db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: token
+      POSTGRES_PASSWORD: token
+      POSTGRES_DB: tokendb
+    volumes:
+      - token-db-data:/var/lib/postgresql/data
+
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: root
+      MYSQL_DATABASE: appdb
+      MYSQL_USER: app
+      MYSQL_PASSWORD: app
+    ports:
+      - "3306:3306"
+    volumes:
+      - app-db-data:/var/lib/mysql
+
+  tokenization-service:
+    build: ./services/tokenization-service
+    depends_on:
+      - token-db
+      - vault-transit
+    environment:
+      TOKEN_DB_URL: postgresql+psycopg2://token:token@token-db:5432/tokendb
+      VAULT_URL: http://vault-transit:8200
+    ports:
+      - "8201:8201"
+
+  app-api:
+    build: ./services/app-api
+    depends_on:
+      - mysql
+      - tokenization-service
+      - vault-transit
+    environment:
+      APP_DB_URL: mysql+pymysql://app:app@mysql:3306/appdb
+      TOK_URL: http://tokenization-service:8201
+      VAULT_URL: http://vault-transit:8200
+    ports:
+      - "8080:8080"
+
+  kyc-mock:
+    build: ./services/kyc-mock
+    ports:
+      - "8202:8202"
+
+  bureau-mock:
+    build: ./services/bureau-mock
+    ports:
+      - "8203:8203"
+
+  decision-engine:
+    build: ./services/decision-engine
+    ports:
+      - "8204:8204"
+
+  workflow-orchestrator:
+    build: ./services/workflow-orchestrator
+    depends_on:
+      - mysql
+      - tokenization-service
+      - vault-transit
+      - kyc-mock
+      - bureau-mock
+      - decision-engine
+    environment:
+      APP_DB_URL: mysql+pymysql://app:app@mysql:3306/appdb
+      TOK_URL: http://tokenization-service:8201
+      VAULT_URL: http://vault-transit:8200
+      KYC_URL: http://kyc-mock:8202
+      BUREAU_URL: http://bureau-mock:8203
+      DECISION_URL: http://decision-engine:8204
+    ports:
+      - "8090:8090"
+
+  etl-job:
+    build: ./services/etl-job
+    depends_on:
+      - mysql
+      - vault-transit
+    environment:
+      APP_DB_URL: mysql+pymysql://app:app@mysql:3306/appdb
+      VAULT_URL: http://vault-transit:8200
+      ETL_POLICY: ENCRYPTED_ONLY
+      OUTPUT_PATH: /data/etl_export.json
+    volumes:
+      - ./data:/data
+
+volumes:
+  app-db-data:
+  token-db-data:

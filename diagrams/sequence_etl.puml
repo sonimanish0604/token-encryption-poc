@@ -1,0 +1,26 @@
+@startuml
+title D) ETL to DataLake — Export Tokenized + Encrypted Data for Analytics
+
+control "ETL Job" as ETL
+database "App DB (MySQL)" as APPDB
+control "Vault Transit (KEK)" as VAULT
+database "DataLake (S3/MinIO or Warehouse)" as LAKE
+
+ETL -> APPDB : SELECT applications\n(ssn_token + encrypted fields)
+APPDB --> ETL : batch(records)
+
+alt Analytics policy = "Encrypted PII only"
+  ETL -> LAKE : WRITE dataset\n(ssn_token + ciphertext fields)
+else Analytics policy = "Decrypt non-SSN PII"
+  ETL -> VAULT : transit/unwrap\n(wrapped_dek)
+  VAULT --> ETL : DEK
+  ETL -> ETL : Decrypt allowed fields\n(e.g., city/state, income band)
+  ETL -> LAKE : WRITE dataset\n(ssn_token + allowed plaintext + remaining ciphertext)
+end
+
+note right of LAKE
+SSN plaintext is NOT exported.
+Token enables joins/correlation\nwithout raw identifier exposure.
+end note
+
+@enduml

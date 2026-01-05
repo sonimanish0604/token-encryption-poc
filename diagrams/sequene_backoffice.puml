@@ -1,0 +1,46 @@
+@startuml
+title B) Backoffice Flow — Automated Underwriting / KYC / Credit Checks
+
+control "Workflow Orchestrator" as WF
+database "App DB (MySQL)" as APPDB
+control "Tokenization Service" as TOK
+control "Vault Transit (KEK)" as VAULT
+database "Token Vault DB" as TVDB
+control "KYC / Fraud Service" as KYC
+control "Credit Bureau Gateway" as BUREAU
+control "Decision Engine" as DEC
+control "Card Ops / Fulfillment" as OPS
+
+WF -> APPDB : SELECT application\n(application_id)
+APPDB --> WF : ssn_token + encrypted fields
+
+WF -> VAULT : transit/unwrap\n(wrapped_dek)
+VAULT --> WF : DEK
+WF -> WF : Decrypt fields with DEK\n(name, dob, address)
+
+' KYC/fraud may require real SSN (restricted path)
+WF -> TOK : POST /detokenize\n(ssn_token, purpose=kyc)\n(role=KYC)
+TOK -> TVDB : lookup token_map
+TVDB --> TOK : ssn_ciphertext
+TOK -> VAULT : transit/decrypt\n(ssn_ciphertext)
+VAULT --> TOK : ssn_plaintext
+TOK --> WF : ssn_plaintext
+
+WF -> KYC : Run identity / fraud checks\n(name, dob, address, ssn)
+KYC --> WF : risk score / flags
+
+WF -> BUREAU : Credit check\n(name, dob, address, ssn)
+BUREAU --> WF : credit score / bureau response
+
+WF -> DEC : Evaluate decision\n(risk, credit, income, rules)
+DEC --> WF : APPROVE / DECLINE
+
+alt Approved
+  WF -> APPDB : UPDATE status=APPROVED
+  WF -> OPS : Create card fulfillment request\n(customer profile + mailing addr)
+  OPS --> WF : fulfillment_id
+else Declined
+  WF -> APPDB : UPDATE status=DECLINED\n(reason_code)
+end
+
+@enduml

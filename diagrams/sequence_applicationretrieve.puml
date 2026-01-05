@@ -1,0 +1,27 @@
+@startuml
+title C) Retrieve Application — AuthN/AuthZ Controls (Masked vs Privileged)
+
+actor "User (CSR / KYC)" as User
+control "Application API" as API
+database "App DB (MySQL)" as APPDB
+control "Vault Transit (KEK)" as VAULT
+control "Tokenization Service" as TOK
+
+User -> API : GET /applications/{id}\n+ AuthN token\n+ role claim
+
+API -> APPDB : SELECT application\n(ssn_token + encrypted fields)
+APPDB --> API : record
+
+API -> VAULT : transit/unwrap\n(wrapped_dek)
+VAULT --> API : DEK
+API -> API : Decrypt fields with DEK
+
+alt Role = CSR (Customer Support)
+  API --> User : Response with masked sensitive fields\nSSN: ***-**-1234? (optional)\nToken shown or hidden
+else Role = KYC/Compliance (Privileged)
+  API -> TOK : POST /detokenize\n(ssn_token, purpose=kyc)\n(role=KYC)
+  TOK --> API : ssn_plaintext (audited)
+  API --> User : Response includes SSN\n(plus audit event id)
+end
+
+@enduml
